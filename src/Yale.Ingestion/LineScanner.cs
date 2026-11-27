@@ -2,7 +2,7 @@ namespace Yale.Ingestion;
 
 public sealed class LineScanner
 {
-    private const int ChunkSize = 4 * 1024 * 1024;
+    internal const int ChunkSize = 4 * 1024 * 1024;
 
     private long _scanOffset = 0;
     private long _lineStartOffset = 0;
