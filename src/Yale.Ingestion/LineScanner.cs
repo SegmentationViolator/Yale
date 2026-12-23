@@ -9,16 +9,15 @@ public sealed class LineScanner
 
     public int Scan(Reader reader, Lines lines, int count)
     {
-        if (count < 0)
-            throw new ArgumentOutOfRangeException(nameof(count));
+        ArgumentOutOfRangeException.ThrowIfNegative(count, nameof(count));
 
         int oldCount = lines.Count;
 
-        while (this._scanOffset < reader.FileLength && lines.Count - oldCount < count)
+        while (_scanOffset < reader.FileLength && lines.Count - oldCount < count)
         {
             reader.Read(
-                this._scanOffset,
-                LineScanner.ChunkSize,
+                _scanOffset,
+                ChunkSize,
                 bytes =>
                 {
                     while (!bytes.IsEmpty && lines.Count - oldCount < count)
@@ -27,20 +26,20 @@ public sealed class LineScanner
 
                         if (newlineOffset < 0)
                         {
-                            this._scanOffset += bytes.Length;
+                            _scanOffset += bytes.Length;
                             break;
                         }
 
                         int consumed = newlineOffset + 1;
-                        long lineEnd = this._scanOffset + consumed;
+                        long lineEnd = _scanOffset + consumed;
 
                         lines.Add(new LineReference(
-                            this._lineStartOffset,
-                            lineEnd - this._lineStartOffset
+                            _lineStartOffset,
+                            lineEnd - _lineStartOffset
                         ));
 
-                        this._scanOffset += consumed;
-                        this._lineStartOffset = this._scanOffset;
+                        _scanOffset += consumed;
+                        _lineStartOffset = _scanOffset;
                         bytes = bytes[consumed..];
                     }
                 }
@@ -48,14 +47,14 @@ public sealed class LineScanner
         }
 
         if (lines.Count - oldCount < count &&
-            this._scanOffset == reader.FileLength &&
-            this._lineStartOffset < reader.FileLength)
+            _scanOffset == reader.FileLength &&
+            _lineStartOffset < reader.FileLength)
         {
             lines.Add(new LineReference(
-                this._lineStartOffset,
-                reader.FileLength - this._lineStartOffset));
+                _lineStartOffset,
+                reader.FileLength - _lineStartOffset));
 
-            this._lineStartOffset = reader.FileLength;
+            _lineStartOffset = reader.FileLength;
         }
 
         return lines.Count - oldCount;

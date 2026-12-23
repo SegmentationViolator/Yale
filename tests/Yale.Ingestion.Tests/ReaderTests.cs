@@ -32,7 +32,7 @@ public class ReaderTests
     [InlineData(0, 20, "abcdef")]
     public void Reads_requested_range_and_clamps_at_end(long offset, int length, string expected)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Equal(Encoding.UTF8.GetBytes(expected), Read(reader, offset, length));
     }
@@ -42,7 +42,7 @@ public class ReaderTests
     [InlineData(6, 20)]
     public void Returns_empty_when_offset_is_at_end(long offset, int length)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Empty(Read(reader, offset, length));
     }
@@ -54,7 +54,7 @@ public class ReaderTests
     [InlineData(6)]
     public void Returns_empty_when_length_is_zero(long offset)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Empty(Read(reader, offset, 0));
     }
@@ -64,7 +64,7 @@ public class ReaderTests
     [InlineData(int.MaxValue)]
     public void Returns_empty_when_file_is_empty(int length)
     {
-        using var tempFile = new TempFile(""u8);
+        using var tempFile = new InputFile(""u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Empty(Read(reader, 0, length));
     }
@@ -78,11 +78,11 @@ public class ReaderTests
     [InlineData(7, 0)]
     public void Rejects_offsets_outside_file_bounds(long offset, int length)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
 
         Assert.Throws<ArgumentOutOfRangeException>(
-            "offset",
+            nameof(offset),
             () => reader.Read(offset, length, _ => Assert.Fail("Callback invoked for invalid read."))
         );
     }
@@ -93,10 +93,10 @@ public class ReaderTests
     [InlineData(6, -1)]
     public void Throws_when_length_is_negative(long offset, int length)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Throws<ArgumentOutOfRangeException>(
-            "length",
+            nameof(length),
             () => reader.Read(offset, length, _ => Assert.Fail("Callback invoked for invalid read."))
         );
     }
@@ -106,7 +106,7 @@ public class ReaderTests
     [InlineData(1)]
     public void Rejects_positive_offset_in_empty_file(int length)
     {
-        using var tempFile = new TempFile(""u8);
+        using var tempFile = new InputFile(""u8);
         using var reader = new Reader(tempFile.Info.FullName);
 
         Assert.Throws<ArgumentOutOfRangeException>(
@@ -122,7 +122,7 @@ public class ReaderTests
     [InlineData(6, "")]
     public void Clamps_large_requested_length(long offset, string expected)
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Equal(Encoding.UTF8.GetBytes(expected), Read(reader, offset, int.MaxValue));
     }
@@ -130,7 +130,7 @@ public class ReaderTests
     [Fact]
     public void Interprets_offsets_and_lengths_as_bytes()
     {
-        using var tempFile = new TempFile("Aé€B"u8);
+        using var tempFile = new InputFile("Aé€B"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         byte[] expected = [0xA9, 0xE2, 0x82];
         Assert.Equal(expected, Read(reader, 2, 3));
@@ -139,7 +139,7 @@ public class ReaderTests
     [Fact]
     public void Supports_independent_reads()
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
 
         Assert.Equal("cde"u8.ToArray(), Read(reader, 2, 3));
@@ -152,7 +152,7 @@ public class ReaderTests
     [Fact]
     public void Supports_reads_after_invalid_arguments()
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         Assert.Throws<ArgumentOutOfRangeException>(() => reader.Read(-1, 2, _ => Assert.Fail("Callback invoked for invalid read.")));
         Assert.Throws<ArgumentOutOfRangeException>(() => reader.Read(0, -1, _ => Assert.Fail("Callback invoked for invalid read.")));
@@ -162,7 +162,7 @@ public class ReaderTests
     [Fact]
     public void Propagates_callback_exception_and_remains_usable()
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         using var reader = new Reader(tempFile.Info.FullName);
 
         var expected = new InvalidOperationException();
@@ -178,7 +178,7 @@ public class ReaderTests
     [Fact]
     public void Throws_when_reading_after_disposal()
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         var reader = new Reader(tempFile.Info.FullName);
         reader.Dispose();
         Assert.Throws<ObjectDisposedException>(() => reader.Read(0, 2, _ => Assert.Fail("Callback invoked for invalid read.")));
@@ -187,7 +187,7 @@ public class ReaderTests
     [Fact]
     public void Dispose_is_idempotent()
     {
-        using var tempFile = new TempFile("abcdef"u8);
+        using var tempFile = new InputFile("abcdef"u8);
         var reader = new Reader(tempFile.Info.FullName);
 
         reader.Dispose();

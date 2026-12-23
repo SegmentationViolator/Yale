@@ -16,12 +16,12 @@ public sealed class Reader : IDisposable
     public Reader(string path)
     {
         var fileInfo = new FileInfo(path);
-        this.Path = fileInfo.FullName;
-        this.FileLength = fileInfo.Length;
+        Path = fileInfo.FullName;
+        FileLength = fileInfo.Length;
 
-        if (this.FileLength > 0)
+        if (FileLength > 0)
         {
-            this._mapping = MemoryMappedFile.CreateFromFile(
+            _mapping = MemoryMappedFile.CreateFromFile(
                 path,
                 FileMode.Open,
                 null,
@@ -29,7 +29,7 @@ public sealed class Reader : IDisposable
                 MemoryMappedFileAccess.Read
             );
 
-            this._view = this._mapping!.CreateViewAccessor(
+            _view = _mapping.CreateViewAccessor(
                 0,
                 0,
                 MemoryMappedFileAccess.Read
@@ -37,25 +37,24 @@ public sealed class Reader : IDisposable
         }
     }
 
-    public void Read(long offset, int length, Reader.ReadOnlySpanAction action)
+    public void Read(long offset, int length, ReadOnlySpanAction action)
     {
-        ObjectDisposedException.ThrowIf(this._disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (offset < 0 || offset > this.FileLength)
+        if (offset < 0 || offset > FileLength)
             throw new ArgumentOutOfRangeException(nameof(offset));
 
-        if (length < 0)
-            throw new ArgumentOutOfRangeException(nameof(length));
+        ArgumentOutOfRangeException.ThrowIfNegative(length, nameof(length));
 
-        if (length == 0 || offset == this.FileLength || this._mapping is null)
+        if (length == 0 || offset == FileLength || _mapping is null)
         {
-            action(ReadOnlySpan<byte>.Empty);
+            action([]);
             return;
         }
 
-        int availableLength = (int)Math.Min(this.FileLength - offset, length);
+        int availableLength = (int)Math.Min(FileLength - offset, length);
 
-        var handle = this._view!.SafeMemoryMappedViewHandle;
+        var handle = _view!.SafeMemoryMappedViewHandle;
 
         unsafe
         {
@@ -64,9 +63,9 @@ public sealed class Reader : IDisposable
             try
             {
                 handle.AcquirePointer(ref pointer);
-                pointer += this._view!.PointerOffset + offset;
+                pointer += _view!.PointerOffset + offset;
 
-                action(new ReadOnlySpan<byte>(pointer, (int)availableLength));
+                action(new ReadOnlySpan<byte>(pointer, availableLength));
             }
             finally
             {
@@ -78,11 +77,11 @@ public sealed class Reader : IDisposable
 
     public void Dispose()
     {
-        if (this._disposed)
+        if (_disposed)
             return;
 
-        this._disposed = true;
-        this._view?.Dispose();
-        this._mapping?.Dispose();
+        _disposed = true;
+        _view?.Dispose();
+        _mapping?.Dispose();
     }
 }

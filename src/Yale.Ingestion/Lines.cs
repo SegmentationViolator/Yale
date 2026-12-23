@@ -2,7 +2,7 @@ namespace Yale.Ingestion;
 
 public sealed class Lines
 {
-    private readonly List<LineReference> _lines = new(1024);
+    private readonly List<LineReference> _lines = new();
 
     public int Count => _lines.Count;
 

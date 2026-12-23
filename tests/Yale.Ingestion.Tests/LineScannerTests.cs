@@ -26,7 +26,7 @@ public class LineScannerTests
     [InlineData("é\r\n€\rZ", new long[] { 4, 5 })]
     public void Scans_line_references(string content, long[] expectedLengths)
     {
-        using var tempFile = new TempFile(Encoding.UTF8.GetBytes(content));
+        using var tempFile = new InputFile(Encoding.UTF8.GetBytes(content));
         using var reader = new Reader(tempFile.Info.FullName);
         var scanner = new LineScanner();
         var lines = new Lines();
@@ -41,7 +41,7 @@ public class LineScannerTests
     [Fact]
     public void Resumes_scanning_and_returns_only_newly_added_lines()
     {
-        using var tempFile = new TempFile("a\nbc\nd\nef\nxyz"u8);
+        using var tempFile = new InputFile("a\nbc\nd\nef\nxyz"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         var scanner = new LineScanner();
         var lines = new Lines();
@@ -71,7 +71,7 @@ public class LineScannerTests
     [Fact]
     public void Rejects_negative_count_without_changing_scan_state()
     {
-        using var tempFile = new TempFile("a\nbc"u8);
+        using var tempFile = new InputFile("a\nbc"u8);
         using var reader = new Reader(tempFile.Info.FullName);
         var scanner = new LineScanner();
         var lines = new Lines();
@@ -110,7 +110,7 @@ public class LineScannerTests
         content[newlineOffset + 2] = (byte)'\n';
         content[newlineOffset + 3] = (byte)'q';
 
-        using var tempFile = new TempFile(content);
+        using var tempFile = new InputFile(content);
         using var reader = new Reader(tempFile.Info.FullName);
         var scanner = new LineScanner();
         var lines = new Lines();
@@ -133,7 +133,7 @@ public class LineScannerTests
     {
         byte[] content = new byte[length];
         Array.Fill(content, (byte)'x');
-        using var tempFile = new TempFile(content);
+        using var tempFile = new InputFile(content);
         using var reader = new Reader(tempFile.Info.FullName);
         var scanner = new LineScanner();
         var lines = new Lines();

@@ -1,6 +1,3 @@
-global using GrokValue = Unio.Unio<int, long, double, float, bool, string>;
-global using GrokResult = (System.Collections.Immutable.ImmutableDictionary<string, Unio.Unio<int, long, double, float, bool, string>>, System.Range);
-
 using System.Collections.Immutable;
 using System.Text;
 using PCRE;
@@ -10,9 +7,86 @@ namespace Yale.Parsing.Grok;
 public sealed class GrokPattern
 {
     private readonly PcreRegexUtf8 _pcreRegex;
-    private readonly PcreMatchBuffer8Bit _pcreMatchBuffer;
-    private readonly ImmutableArray<(string, int)> _indexMap;
-    private readonly ImmutableDictionary<string, GrokType> _typeMap;
+    public ImmutableArray<(string, int)> IndexMap { get; }
+    public ImmutableDictionary<string, GrokType> TypeMap { get; }
+
+    public sealed class GrokMatcher : IDisposable
+    {
+        public GrokPattern Pattern { get; }
+        public PcreMatchBuffer8Bit PcreMatchBuffer { get; }
+
+        internal GrokMatcher(GrokPattern pattern)
+        {
+            Pattern = pattern;
+            PcreMatchBuffer = pattern.MatchBuffer();
+        }
+
+        public MatchEnumerator Matches(ReadOnlySpan<byte> subject) =>
+            new(this, subject);
+
+        public void Dispose() => PcreMatchBuffer.Dispose();
+    }
+
+    public ref struct MatchEnumerator
+    {
+        private readonly GrokPattern _pattern;
+        private PcreMatchBuffer8Bit.RefMatchEnumerator _enumerator;
+
+        internal MatchEnumerator(
+            GrokMatcher matcher,
+            ReadOnlySpan<byte> subject
+        )
+        {
+            _pattern = matcher.Pattern;
+            _enumerator = matcher.PcreMatchBuffer
+                .Matches(subject, 0, PcreMatchOptions.NoUtfCheck, null)
+                .GetEnumerator();
+
+            Current = default;
+        }
+
+        public GrokMatch Current { get; private set; }
+
+        public readonly MatchEnumerator GetEnumerator() => this;
+
+        public bool MoveNext()
+        {
+            while (_enumerator.MoveNext())
+            {
+                var match = _enumerator.Current;
+
+                if (match.Index == match.EndIndex)
+                    continue;
+
+                var entry = ImmutableDictionary.CreateBuilder<string, GrokValue>();
+
+                foreach (var (name, index) in _pattern.IndexMap)
+                {
+                    if (!match.TryGetGroup(index, out var group) || !group.Success)
+                        continue;
+
+                    GrokValue value;
+
+                    if (_pattern.TypeMap.TryGetValue(name, out var type))
+                        value = type.Parse(group.Value);
+                    else
+                        value = Encoding.UTF8.GetString(group.Value);
+
+                    entry.Add(name, value);
+                }
+
+                Current = new GrokMatch(
+                    entry.ToImmutable(),
+                    match.Index,
+                    match.Length
+                );
+
+                return true;
+            }
+
+            return false;
+        }
+    }
 
     private static ReadOnlySpan<char> ParseIdentifier(string pattern, scoped ref int offset)
     {
@@ -21,12 +95,12 @@ public sealed class GrokPattern
 
         int start = offset;
 
-        if (!Char.IsLetter(pattern[offset]) && pattern[offset] != '_')
+        if (!char.IsLetter(pattern[offset]) && pattern[offset] != '_')
             throw new GrokException($"invalid identifier start character: '{pattern[offset]}'");
 
         do
             offset++;
-        while (offset < pattern.Length && (Char.IsLetterOrDigit(pattern[offset]) || pattern[offset] == '_'));
+        while (offset < pattern.Length && (char.IsLetterOrDigit(pattern[offset]) || pattern[offset] == '_'));
 
         return pattern.AsSpan()[start..offset];
     }
@@ -46,21 +120,22 @@ public sealed class GrokPattern
             }
 
             offset += 2;
-            ReadOnlySpan<char> name = GrokPattern.ParseIdentifier(pattern, ref offset);
+            ReadOnlySpan<char> name = ParseIdentifier(pattern, ref offset);
 
+            GrokNamedPatterns.NamedPattern namedPattern = GrokNamedPatterns.Get(name);
             var identifier = ReadOnlySpan<char>.Empty;
 
             if (offset < pattern.Length && pattern[offset] == ':')
             {
                 offset++;
-                identifier = GrokPattern.ParseIdentifier(pattern, ref offset);
+                identifier = ParseIdentifier(pattern, ref offset);
 
                 if (offset < pattern.Length && pattern[offset] == ':')
                 {
                     offset++;
-                    ReadOnlySpan<char> type = GrokPattern.ParseIdentifier(pattern, ref offset);
+                    ReadOnlySpan<char> type = ParseIdentifier(pattern, ref offset);
 
-                    if (!typeMap.TryAdd(identifier.ToString(), GrokTypeExtensions.Get(type)))
+                    if (!typeMap.TryAdd(identifier.ToString(), GrokTypeExtensions.Get(type, name)))
                         throw new GrokException($"duplicate identifier: {identifier}");
                 }
             }
@@ -72,7 +147,6 @@ public sealed class GrokPattern
                 throw new GrokException($"expected '}}', found '{pattern[offset]}'");
 
             offset++;
-            GrokNamedPattern namedPattern = GrokNamedPatterns.Get(name);
 
             if (!identifier.IsEmpty)
                 pcrePattern.Append("(?<")
@@ -100,7 +174,7 @@ public sealed class GrokPattern
 
         try
         {
-            this._pcreRegex = new PcreRegexUtf8(
+            _pcreRegex = new PcreRegexUtf8(
                 pcrePattern.ToString(),
                 PcreOptions.Compiled | PcreOptions.Ucp
             );
@@ -110,7 +184,7 @@ public sealed class GrokPattern
             throw new GrokException("invalid regex pattern", ex);
         }
 
-        PcrePatternInfo patternInfo = this._pcreRegex.PatternInfo;
+        PcrePatternInfo patternInfo = _pcreRegex.PatternInfo;
         IReadOnlyList<string> groupNames = patternInfo.GroupNames;
         var indexMap = new List<(string, int)>(groupNames.Count);
 
@@ -124,37 +198,13 @@ public sealed class GrokPattern
             indexMap.Add((name, indexes[0]));
         }
 
-        this._pcreMatchBuffer = this._pcreRegex.CreateMatchBuffer();
-        this._indexMap = indexMap.ToImmutableArray();
-        this._typeMap = typeMap.ToImmutableDictionary();
+        IndexMap = [.. indexMap];
+        TypeMap = typeMap.ToImmutableDictionary();
     }
 
-    public List<GrokResult> Parse(ReadOnlySpan<byte> subject)
-    {
-        var matches = new List<GrokResult>(this._indexMap.Length);
+    public GrokMatcher CreateMatcher() =>
+        new(this);
 
-        foreach (var match in this._pcreMatchBuffer.Matches(subject, 0, PcreMatchOptions.NoUtfCheck, null))
-        {
-            var entry = new Dictionary<string, GrokValue>();
-
-            foreach (var (name, index) in this._indexMap)
-            {
-                if (match.TryGetGroup(index, out var group) && group.Success)
-                {
-                    GrokValue value;
-
-                    if (this._typeMap.TryGetValue(name, out var type))
-                        value = type.Parse(group.Value);
-                    else
-                        value = Encoding.UTF8.GetString(group.Value);
-
-                    entry.Add(name, value);
-                }
-            }
-
-            matches.Add((entry.ToImmutableDictionary(), match.Index..match.EndIndex));
-        }
-
-        return matches;
-    }
+    private PcreMatchBuffer8Bit MatchBuffer() =>
+        _pcreRegex.CreateMatchBuffer();
 }
